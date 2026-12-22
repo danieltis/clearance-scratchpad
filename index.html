@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<title>Clearance</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Clearance">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root{--bg:#fff;--fg:#333;--line:#777;--bar:#505050;--bartxt:#fff;--ink:#0b3fc4;--btn:#e9e9e9}
+.night{--bg:#000;--fg:#c8c8c8;--line:#707070;--bar:#2a2a2a;--bartxt:#e0e0e0;--ink:#ffd45a;--btn:#242424}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none}
+body{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:700 13px Helvetica,Arial,sans-serif;
+padding:env(safe-area-inset-top) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+nav{display:flex;gap:10px;padding:8px 0;flex:none}
+button{font:700 16px Helvetica,Arial,sans-serif;height:46px;padding:0 18px;border:1.5px solid var(--line);border-radius:9px;background:var(--btn);color:var(--fg);touch-action:manipulation}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+button:disabled{opacity:.35}
+#clear{margin-left:auto;background:#b3261e;border-color:#b3261e;color:#fff}
+#sheet{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;border:1.5px solid var(--line)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+h2{margin:0;flex:28 0 0;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--bar);color:var(--bartxt);font-size:16px}
+.r{display:flex;min-height:0;border-bottom:1.5px solid var(--line)}
+.r:last-of-type{border-bottom:0}
+.r>div{position:relative;padding:6px 8px;border-right:1.5px solid var(--line);min-width:0;flex-basis:0}
+.r>div:last-child{border-right:0}
+i{position:absolute;top:58%;transform:translate(-50%,-50%);font-style:normal;font-size:24px;color:var(--line)}
+.sq{position:absolute;inset:8px 10px 8px 88px;display:flex;gap:8px}
+.sq b{flex:1;border:1.5px solid var(--line)}
+</style>
+</head>
+<body>
+<nav>
+<button id="undo">Anular</button>
+<button id="erase" aria-pressed="false">Borracha</button>
+<button id="night" aria-pressed="false">Noite</button>
+<button id="clear">Limpar tudo</button>
+</nav>
+<main id="sheet">
+<h2>DEPARTURE</h2>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:100">INFO</div><div style="flex-grow:140">TIME</div><div style="flex-grow:310">WIND<i style="left:45%">@</i><i style="left:74%">G</i></div><div style="flex-grow:170">VIS</div></div>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:300">SKY</div><div style="flex-grow:210">TEMP / DEW<i style="left:50%">/</i></div><div style="flex-grow:210">ALTIMETER</div></div>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:260">RWYS IN USE</div><div style="flex-grow:460">NOTAMS</div></div>
+<h2>CLEARANCE INSTRUCTIONS</h2>
+<div class="r" style="flex:72 0 0"><div style="flex-grow:1">CLEARED TO</div></div>
+<div class="r" style="flex:150 0 0"><div style="flex-grow:1">VIA</div></div>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:1">CLIMB / MAINT</div><div style="flex-grow:1">EXPECT</div><div style="flex-grow:1">MIN AFTER DEP</div></div>
+<div class="r" style="flex:84 0 0"><div style="flex-grow:320">DEP FREQ<i style="left:55%;top:75%;font-size:40px;line-height:0">.</i></div><div style="flex-grow:400">SQUAWK<span class="sq"><b></b><b></b><b></b><b></b></span></div></div>
+<h2>TAXI INSTRUCTIONS</h2>
+<div class="r" style="flex:72 0 0"><div style="flex-grow:260">RUNWAY</div><div style="flex-grow:460">HOLD SHORT</div></div>
+<div class="r" style="flex:110 0 0"><div style="flex-grow:1">TAXI VIA</div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1">NOTES</div></div>
+<canvas id="c"></canvas>
+</main>
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d'), KEY='clearance-v2';
+// A stroke is a flat array [x,y,pressure,...]; x and y are fractions of the sheet, so ink stays in its box on rotation.
+let strokes=[], past=[], penSeen=false, night=false, erasing=false, active=null, cur=null, before=null, W=1, H=1;
+try{const s=JSON.parse(localStorage.getItem(KEY)); if(s){strokes=s.strokes||[]; penSeen=!!s.penSeen; night=!!s.night}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({strokes,penSeen,night}))}catch(e){alert('Não foi possível guardar a folha neste iPad.')}}
+function ui(){document.documentElement.classList.toggle('night',night);$('night').setAttribute('aria-pressed',night);$('erase').setAttribute('aria-pressed',erasing);$('undo').disabled=!past.length;$('clear').disabled=!strokes.length}
+function seg(s,i){ // smoothed piece ending halfway to point i
+  const X=k=>s[k*3]*W, Y=k=>s[k*3+1]*H;
+  g.lineWidth=1.4+3*s[i*3+2]; g.beginPath();
+  if(i===0){g.arc(X(0),Y(0),g.lineWidth/2,0,7);g.fill();return}
+  if(i===1)g.moveTo(X(0),Y(0)); else g.moveTo((X(i-2)+X(i-1))/2,(Y(i-2)+Y(i-1))/2);
+  g.quadraticCurveTo(X(i-1),Y(i-1),(X(i-1)+X(i))/2,(Y(i-1)+Y(i))/2); g.stroke();
+}
+function tail(s){const n=s.length/3;if(n<2)return;g.beginPath();g.moveTo((s[n*3-6]+s[n*3-3])/2*W,(s[n*3-5]+s[n*3-2])/2*H);g.lineTo(s[n*3-3]*W,s[n*3-2]*H);g.stroke()}
+function redraw(){g.clearRect(0,0,W,H);g.strokeStyle=g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();g.lineCap=g.lineJoin='round';for(const s of strokes){for(let i=0;i<s.length/3;i++)seg(s,i);tail(s)}}
+function fit(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);g.setTransform(d,0,0,d,0,0);redraw();if(cur)for(let i=0;i<cur.length/3;i++)seg(cur,i)}
+function commit(prev){past.push(prev);if(past.length>100)past.shift();save();ui()}
+function near(s,x,y){const R=14;for(let i=0;i<s.length;i+=3){const ax=s[i]*W,ay=s[i+1]*H,j=i+3<s.length?i+3:i,dx=s[j]*W-ax,dy=s[j+1]*H-ay,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l)):0;if(Math.hypot(x-ax-t*dx,y-ay-t*dy)<R)return true}return false}
+function point(e){
+  const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  if(before){const k=strokes.filter(s=>!near(s,x,y));if(k.length!==strokes.length){strokes=k;redraw()}return}
+  const f=v=>Math.round(v*1e5)/1e5;
+  cur.push(f(x/W),f(y/H),f(e.pointerType==='pen'?e.pressure:.4));seg(cur,cur.length/3-1);
+}
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(e.pointerType==='pen'){
+    if(!penSeen){penSeen=true;save()}
+    if(active!==null&&active.type!=='pen'){if(before)strokes=before;cur=before=active=null;redraw()} // palm landed first: drop it
+  }
+  if(active!==null||(e.pointerType==='touch'&&penSeen)||e.button>0&&e.button!==5)return;
+  active={id:e.pointerId,type:e.pointerType};
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  if(erasing||e.button===5)before=strokes;else cur=[];
+  point(e);
+});
+cv.addEventListener('pointermove',e=>{if(!active||e.pointerId!==active.id)return;const l=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const p of l.length?l:[e])point(p)});
+function end(e){
+  if(!active||e.pointerId!==active.id)return;active=null;
+  if(before){const b=before;before=null;if(b!==strokes)commit(b)}
+  else if(cur){const p=strokes;tail(cur);strokes=[...strokes,cur];cur=null;commit(p)}
+}
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+for(const t of['touchstart','touchmove'])cv.addEventListener(t,e=>e.preventDefault(),{passive:false});
+for(const t of['gesturestart','contextmenu','dblclick'])document.addEventListener(t,e=>e.preventDefault());
+$('undo').onclick=()=>{if(past.length&&!active){strokes=past.pop();save();ui();redraw()}};
+$('erase').onclick=()=>{erasing=!erasing;ui()};
+$('night').onclick=()=>{night=!night;save();ui();redraw()};
+$('clear').onclick=()=>{if(active||!strokes.length)return;const p=strokes;strokes=[];erasing=false;commit(p);redraw()};
+new ResizeObserver(fit).observe(cv);ui();fit();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
