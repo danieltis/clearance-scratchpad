@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Clearance</title>
@@ -18,11 +18,23 @@
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none}
 body{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:700 13px Helvetica,Arial,sans-serif;
 padding:env(safe-area-inset-top) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
-nav{display:flex;gap:10px;padding:8px 0;flex:none}
-button{font:700 16px Helvetica,Arial,sans-serif;height:46px;padding:0 18px;border:1.5px solid var(--line);border-radius:9px;background:var(--btn);color:var(--fg);touch-action:manipulation}
+nav{display:flex;justify-content:space-between;gap:12px;padding:8px 0;flex:none}
+button{font:700 14px Helvetica,Arial,sans-serif;height:46px;padding:0 10px;white-space:nowrap;border:1.5px solid var(--line);border-radius:9px;background:var(--btn);color:var(--fg);touch-action:manipulation}
 button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 button:disabled{opacity:.35}
-#clear{margin-left:auto;background:#b3261e;border-color:#b3261e;color:#fff}
+nav div{display:flex;gap:6px}
+.tabs{border:1.5px solid var(--line);border-radius:9px;overflow:hidden}
+nav .tabs{gap:0}
+.tabs button{height:43px;border:0;border-radius:0}
+.tabs button+button{border-left:1.5px solid var(--line)}
+.ic{width:46px;padding:0;display:flex;align-items:center;justify-content:center}
+svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.sun,.night .moon{display:none}
+.night .sun{display:block}
+#clear{background:#b3261e;border-color:#b3261e;color:#fff}
+section{flex:1;min-height:0;display:flex;flex-direction:column}
+section[hidden]{display:none}
+#sheet.pick .r>div{box-shadow:inset 0 0 0 3px #d98200}
 #sheet{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;border:1.5px solid var(--line)}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
 h2{margin:0;flex:28 0 0;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--bar);color:var(--bartxt);font-size:16px}
@@ -33,16 +45,40 @@ h2{margin:0;flex:28 0 0;min-height:0;display:flex;align-items:center;justify-con
 i{position:absolute;top:58%;transform:translate(-50%,-50%);font-style:normal;font-size:24px;color:var(--line)}
 .sq{position:absolute;inset:8px 10px 8px 88px;display:flex;gap:8px}
 .sq b{flex:1;border:1.5px solid var(--line)}
+dialog{width:min(620px,94vw);max-height:80vh;margin:60px auto auto;padding:16px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg)}
+dialog[open]{display:flex;flex-direction:column;gap:12px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog,dialog *{touch-action:pan-y}
+dialog header,dialog form,#list li{display:flex;gap:8px;align-items:center}
+dialog header{justify-content:space-between;font-size:18px}
+dialog input{flex:1;min-width:0;height:46px;padding:0 12px;font:400 17px Helvetica,Arial,sans-serif;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);-webkit-user-select:text;user-select:text}
+#list{list-style:none;margin:0;padding:0;overflow-y:auto;min-height:0;-webkit-overflow-scrolling:touch}
+#list li{padding:8px 0;border-top:1px solid var(--line)}
+#list span{flex:1;min-width:0;font-size:16px;overflow-wrap:anywhere}
+#list small{display:block;font-weight:400;font-size:13px;margin-top:3px}
+#none{margin:0;font-weight:400;font-size:15px}
 </style>
 </head>
 <body>
 <nav>
-<button id="undo">Anular</button>
-<button id="erase" aria-pressed="false">Borracha</button>
-<button id="night" aria-pressed="false">Noite</button>
-<button id="clear">Limpar tudo</button>
+<div class="tabs">
+<button data-page="dep">Departure</button>
+<button data-page="enr">Enroute</button>
+<button data-page="blank">Blank</button>
+</div>
+<div>
+<button id="undo" class="ic" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6"/><path d="M3.6 10A9 9 0 1 1 3 14"/></svg></button>
+<button id="erase" class="ic" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20l-4.6-4.6a2 2 0 0 1 0-2.8l9.2-9.2a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8L12 20"/><path d="M8 8l8.5 8.5M6 20h15"/></svg></button>
+<button id="box">Clear box</button>
+<button id="clear">Clear page</button>
+</div>
+<div>
+<button id="saved" class="ic" aria-label="Save or open a sheet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V6a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19z"/><path d="M12 10.5v6M9.5 14.2l2.5 2.5 2.5-2.5"/></svg></button>
+<button id="night" class="ic"><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
+</div>
 </nav>
 <main id="sheet">
+<section id="dep">
 <h2>DEPARTURE</h2>
 <div class="r" style="flex:80 0 0"><div style="flex-grow:100">INFO</div><div style="flex-grow:140">TIME</div><div style="flex-grow:310">WIND<i style="left:45%">@</i><i style="left:74%">G</i></div><div style="flex-grow:170">VIS</div></div>
 <div class="r" style="flex:80 0 0"><div style="flex-grow:300">SKY</div><div style="flex-grow:210">TEMP / DEW<i style="left:50%">/</i></div><div style="flex-grow:210">ALTIMETER</div></div>
@@ -56,15 +92,60 @@ i{position:absolute;top:58%;transform:translate(-50%,-50%);font-style:normal;fon
 <div class="r" style="flex:72 0 0"><div style="flex-grow:260">RUNWAY</div><div style="flex-grow:460">HOLD SHORT</div></div>
 <div class="r" style="flex:110 0 0"><div style="flex-grow:1">TAXI VIA</div></div>
 <div class="r" style="flex:90 0 0"><div style="flex-grow:1">NOTES</div></div>
+</section>
+<section id="enr" hidden>
+<h2>FREQUENCIES</h2>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:1">ORIGIN</div><div style="flex-grow:1">ATIS</div><div style="flex-grow:1">GND</div><div style="flex-grow:1">TWR</div><div style="flex-grow:1">DEP</div></div>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:1">ENROUTE 1</div><div style="flex-grow:1">ENROUTE 2</div><div style="flex-grow:1">ENROUTE 3</div><div style="flex-grow:1">ENROUTE 4</div></div>
+<div class="r" style="flex:80 0 0"><div style="flex-grow:1">DESTINATION</div><div style="flex-grow:1">ATIS</div><div style="flex-grow:1">APP</div><div style="flex-grow:1">TWR</div><div style="flex-grow:1">GND</div></div>
+<h2>ATC</h2>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+<div class="r" style="flex:90 0 0"><div style="flex-grow:1"></div></div>
+</section>
+<section id="blank" hidden>
+<div class="r" style="flex:1 0 0"><div style="flex-grow:1"></div></div>
+</section>
 <canvas id="c"></canvas>
 </main>
+<dialog id="dlg">
+<header>Save or open<button id="close">Close</button></header>
+<form id="form"><input id="name" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Sheet name"><button id="store">Save this page</button></form>
+<p id="none">No saved sheets yet.</p>
+<ul id="list"></ul>
+</dialog>
 <script>
-const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d'), KEY='clearance-v2';
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d'), KEY='clearance-v3-', PAGES=['dep','enr','blank'];
 // A stroke is a flat array [x,y,pressure,...]; x and y are fractions of the sheet, so ink stays in its box on rotation.
-let strokes=[], past=[], penSeen=false, night=false, erasing=false, active=null, cur=null, before=null, W=1, H=1;
-try{const s=JSON.parse(localStorage.getItem(KEY)); if(s){strokes=s.strokes||[]; penSeen=!!s.penSeen; night=!!s.night}}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify({strokes,penSeen,night}))}catch(e){alert('Não foi possível guardar a folha neste iPad.')}}
-function ui(){document.documentElement.classList.toggle('night',night);$('night').setAttribute('aria-pressed',night);$('erase').setAttribute('aria-pressed',erasing);$('undo').disabled=!past.length;$('clear').disabled=!strokes.length}
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const ink={}, hist={dep:[],enr:[],blank:[]};
+for(const p of PAGES)ink[p]=load(KEY+p)||[];
+const meta=load(KEY+'meta')||{}, old=load('clearance-v2');
+let page=PAGES.includes(meta.page)?meta.page:'dep', penSeen=!!meta.penSeen, night=!!meta.night;
+if(old){if(!ink.dep.length)ink.dep=old.strokes||[];penSeen=penSeen||!!old.penSeen;night=night||!!old.night}
+let strokes=ink[page], past=hist[page], mode='', active=null, cur=null, before=null, tap=null, W=1, H=1;
+function put(k,v){try{localStorage.setItem(KEY+k,JSON.stringify(v));return true}catch(e){alert('Could not save: storage is full. Delete some saved sheets.');return false}}
+function save(){ink[page]=strokes;return put(page,strokes)}
+function saveMeta(){return put('meta',{page,penSeen,night})}
+if(old&&save()&&put('dep',ink.dep)&&saveMeta())localStorage.removeItem('clearance-v2');
+// A stroke belongs to the box that holds most of its points.
+function boxes(){const c=cv.getBoundingClientRect();return[...$(page).querySelectorAll('.r>div')].map(d=>{const b=d.getBoundingClientRect();return[(b.left-c.left)/W,(b.top-c.top)/H,(b.right-c.left)/W,(b.bottom-c.top)/H]})}
+const inside=(b,x,y)=>x>=b[0]&&x<b[2]&&y>=b[1]&&y<b[3];
+function owner(s,bs){const n=bs.map(()=>0);for(let i=0;i<s.length;i+=3){const k=bs.findIndex(b=>inside(b,s[i],s[i+1]));if(k>=0)n[k]++}const m=Math.max(...n);return m?n.indexOf(m):-1}
+function clearBox(x,y){const bs=boxes(),k=bs.findIndex(b=>inside(b,x/W,y/H));if(k<0)return;const keep=strokes.filter(s=>owner(s,bs)!==k),p=strokes;mode='';if(keep.length!==p.length){strokes=keep;commit(p);redraw()}else ui()}
+function ui(){
+  document.documentElement.classList.toggle('night',night);
+  for(const p of PAGES)$(p).hidden=p!==page;
+  for(const b of document.querySelectorAll('[data-page]'))b.setAttribute('aria-pressed',b.dataset.page===page);
+  $('night').setAttribute('aria-label',night?'Switch to day':'Switch to night');$('erase').setAttribute('aria-pressed',mode==='erase');$('box').setAttribute('aria-pressed',mode==='box');
+  $('sheet').classList.toggle('pick',mode==='box');
+  $('undo').disabled=!past.length;$('clear').disabled=!strokes.length;$('box').disabled=page==='blank'||!strokes.length;
+}
 function seg(s,i){ // smoothed piece ending halfway to point i
   const X=k=>s[k*3]*W, Y=k=>s[k*3+1]*H;
   g.lineWidth=1.4+3*s[i*3+2]; g.beginPath();
@@ -80,23 +161,26 @@ function near(s,x,y){const R=14;for(let i=0;i<s.length;i+=3){const ax=s[i]*W,ay=
 function point(e){
   const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
   if(before){const k=strokes.filter(s=>!near(s,x,y));if(k.length!==strokes.length){strokes=k;redraw()}return}
+  const n=cur.length;if(n&&Math.hypot(x-cur[n-3]*W,y-cur[n-2]*H)<1)return; // skip sub-pixel moves to keep saves small
   const f=v=>Math.round(v*1e5)/1e5;
   cur.push(f(x/W),f(y/H),f(e.pointerType==='pen'?e.pressure:.4));seg(cur,cur.length/3-1);
 }
 cv.addEventListener('pointerdown',e=>{
   e.preventDefault();
   if(e.pointerType==='pen'){
-    if(!penSeen){penSeen=true;save()}
+    if(!penSeen){penSeen=true;saveMeta()}
     if(active!==null&&active.type!=='pen'){if(before)strokes=before;cur=before=active=null;redraw()} // palm landed first: drop it
   }
+  if(mode==='box'){if(!active)tap={id:e.pointerId,x:e.clientX,y:e.clientY};return}
   if(active!==null||(e.pointerType==='touch'&&penSeen)||e.button>0&&e.button!==5)return;
   active={id:e.pointerId,type:e.pointerType};
   try{cv.setPointerCapture(e.pointerId)}catch(_){}
-  if(erasing||e.button===5)before=strokes;else cur=[];
+  if(mode==='erase'||e.button===5)before=strokes;else cur=[];
   point(e);
 });
 cv.addEventListener('pointermove',e=>{if(!active||e.pointerId!==active.id)return;const l=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const p of l.length?l:[e])point(p)});
 function end(e){
+  if(tap&&e.pointerId===tap.id){const t=tap;tap=null;if(mode==='box'&&e.type==='pointerup'&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<15){const c=cv.getBoundingClientRect();clearBox(t.x-c.left,t.y-c.top)}return}
   if(!active||e.pointerId!==active.id)return;active=null;
   if(before){const b=before;before=null;if(b!==strokes)commit(b)}
   else if(cur){const p=strokes;tail(cur);strokes=[...strokes,cur];cur=null;commit(p)}
@@ -105,9 +189,36 @@ cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
 for(const t of['touchstart','touchmove'])cv.addEventListener(t,e=>e.preventDefault(),{passive:false});
 for(const t of['gesturestart','contextmenu','dblclick'])document.addEventListener(t,e=>e.preventDefault());
 $('undo').onclick=()=>{if(past.length&&!active){strokes=past.pop();save();ui();redraw()}};
-$('erase').onclick=()=>{erasing=!erasing;ui()};
-$('night').onclick=()=>{night=!night;save();ui();redraw()};
-$('clear').onclick=()=>{if(active||!strokes.length)return;const p=strokes;strokes=[];erasing=false;commit(p);redraw()};
+function show(p){page=p;strokes=ink[p];past=hist[p];mode='';tap=null;saveMeta();ui();redraw()}
+const toggle=m=>{if(active)return;mode=mode===m?'':m;tap=null;ui()};
+$('erase').onclick=()=>toggle('erase');
+$('box').onclick=()=>toggle('box');
+$('night').onclick=()=>{night=!night;saveMeta();ui();redraw()};
+$('clear').onclick=()=>{if(active||!strokes.length)return;const p=strokes;strokes=[];mode='';commit(p);redraw()};
+for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>{if(!active)show(b.dataset.page)};
+// Saved sheets are independent copies: opening one never changes the saved original.
+const TITLES={dep:'Departure',enr:'Enroute',blank:'Blank'};
+let saved=load(KEY+'saved')||[];
+function store(next){if(!put('saved',next))return false;saved=next;list();return true}
+function list(){
+  $('none').hidden=saved.length>0;
+  $('list').replaceChildren(...saved.map(it=>{
+    const li=document.createElement('li'),t=document.createElement('span'),d=document.createElement('small'),o=document.createElement('button'),x=document.createElement('button');
+    t.textContent=it.name;d.textContent=TITLES[it.page]+' · '+new Date(it.date).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});t.append(d);
+    o.textContent='Open';o.onclick=()=>{$('dlg').close();show(it.page);const p=strokes;strokes=it.strokes;commit(p);redraw()};
+    x.textContent='Delete';x.onclick=()=>{if(confirm('Delete "'+it.name+'"? This cannot be undone.'))store(saved.filter(k=>k!==it))};
+    li.append(t,o,x);return li}));
+}
+$('saved').onclick=()=>{if(active)return;mode='';ui();$('name').value='';$('name').placeholder='Name for this '+TITLES[page]+' page';$('store').disabled=!strokes.length;list();$('dlg').showModal();$('close').focus()};
+$('close').onclick=()=>$('dlg').close();
+$('dlg').addEventListener('close',()=>{$('name').blur();scrollTo(0,0)});
+$('form').onsubmit=e=>{
+  e.preventDefault();if(!strokes.length)return;
+  const now=new Date(),name=$('name').value.trim()||now.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const same=k=>k.page===page&&k.name.toLowerCase()===name.toLowerCase();
+  if(saved.some(same)&&!confirm('Replace the saved sheet "'+name+'"?'))return;
+  if(store([{name,page,date:now.getTime(),strokes},...saved.filter(k=>!same(k))])){$('name').value='';$('name').blur()}
+};
 new ResizeObserver(fit).observe(cv);ui();fit();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
