@@ -71,6 +71,13 @@ dialog p{margin:0;font-weight:400;font-size:15px;line-height:1.4}
 #keyed,#fill{display:flex;gap:8px;align-items:center}
 #keyed p,#fill button{flex:1}
 .warn{border-left:4px solid #d98200;padding-left:10px}
+#upd{flex:none;display:flex;gap:8px;align-items:center;margin-top:8px;padding-left:12px;border:1.5px solid #d98200;border-radius:9px;font-size:15px}
+#upd[hidden]{display:none}
+#upd span{flex:1}
+#upd button{border-width:0 0 0 1.5px;border-radius:0 7px 7px 0}
+#later{border-radius:0!important}
+#ver{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px}
+#ver p{flex:1}
 @media (max-width:700px){
 nav{flex-wrap:wrap;gap:6px}
 nav div{gap:4px}
@@ -94,6 +101,7 @@ i{font-size:15px}
 </style>
 </head>
 <body>
+<div id="upd" hidden><span>New version ready</span><button id="later">Later</button><button id="update">Update</button></div>
 <nav>
 <div class="tabs">
 <button data-page="dep">Departure</button>
@@ -153,6 +161,7 @@ i{font-size:15px}
 <form id="form"><input id="name" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Sheet name"><button id="store">Save this page</button></form>
 <p id="none">No saved sheets yet.</p>
 <ul id="list"></ul>
+<div id="ver"><p id="vermsg" role="status"></p><button id="check">Check for updates</button></div>
 </dialog>
 <dialog id="ap">
 <header>Airport lookup<button id="apclose">Close</button></header>
@@ -388,7 +397,23 @@ $('apform').onsubmit=async e=>{e.preventDefault();const key=keyUi(),code=$('icao
   catch(x){say(me.signal.aborted?'Search cancelled.':x instanceof TypeError?'Could not reach the Anthropic API. Check the connection.':x instanceof SyntaxError?'No usable answer came back. Try again.':x.message)}
   finally{job=null;keyUi()}};
 new ResizeObserver(fit).observe(cv);ui();fit();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+// Updates: a new worker downloads everything, then takes over; the open page only needs a reload. Ink is saved at every stroke.
+if('serviceWorker'in navigator){
+  const sw=navigator.serviceWorker;let known=!!sw.controller,reg=null,ready=false;
+  const version=async()=>{const k=(await caches.keys()).filter(n=>n.startsWith('clearance-')).pop();$('vermsg').textContent=k?'Version '+k.slice(10):''};
+  sw.addEventListener('controllerchange',()=>{if(known){ready=true;$('upd').hidden=false;$('vermsg').textContent='New version ready.';$('check').textContent='Update'}known=true});
+  sw.register('sw.js').then(r=>{reg=r}).catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&reg)reg.update().catch(()=>{})});
+  $('update').onclick=()=>location.reload();
+  $('later').onclick=()=>{$('upd').hidden=true};
+  $('saved').addEventListener('click',()=>{if(!ready)version()});
+  $('check').onclick=async()=>{
+    if(ready){location.reload();return}
+    $('vermsg').textContent='Checking...';
+    try{if(!reg)throw 0;await reg.update();if(reg.installing||reg.waiting)$('vermsg').textContent='Downloading the new version...';else if(!ready)$('vermsg').textContent='You have the latest version.'}
+    catch(_){$('vermsg').textContent='Could not check. Is there a connection?'}
+  };
+}else $('ver').hidden=true;
 </script>
 </body>
 </html>
