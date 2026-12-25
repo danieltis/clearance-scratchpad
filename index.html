@@ -85,6 +85,12 @@ summary{padding:12px 0;font-weight:700;cursor:pointer}
 #later{border-radius:0!important}
 #ver{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px}
 #ver p{flex:1}
+#tdlg textarea{width:100%;height:130px;padding:10px 12px;resize:none;font:400 18px/1.35 Helvetica,Arial,sans-serif;border:1.5px solid var(--line);border-radius:9px;background:var(--bg);color:var(--fg);-webkit-user-select:text;user-select:text}
+#tdlg form>button{flex:1}
+@media (max-width:800px){
+nav button{padding:0 8px}
+nav .ic{width:44px}
+}
 @media (max-width:700px){
 nav{flex-wrap:wrap;gap:6px}
 nav div{gap:4px}
@@ -118,6 +124,7 @@ i{font-size:15px}
 <div class="edit">
 <button id="undo" class="ic" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6"/><path d="M3.6 10A9 9 0 1 1 3 14"/></svg></button>
 <button id="erase" class="ic" aria-label="Eraser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20l-4.6-4.6a2 2 0 0 1 0-2.8l9.2-9.2a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8L12 20"/><path d="M8 8l8.5 8.5M6 20h15"/></svg></button>
+<button id="type" class="ic" aria-label="Type text"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5V5h14v2.5M12 5v14M9 19h6"/></svg></button>
 <button id="box">Clear box</button>
 <button id="clear">Clear page</button>
 </div>
@@ -170,6 +177,11 @@ i{font-size:15px}
 <ul id="list"></ul>
 <div id="ver"><p id="vermsg" role="status"></p><button id="check">Check for updates</button></div>
 </dialog>
+<dialog id="tdlg">
+<header><span id="tname"></span><button id="tcancel">Cancel</button></header>
+<textarea id="ttext" maxlength="600" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-labelledby="tname"></textarea>
+<form id="tform"><button id="tdel" type="button">Delete text</button><button>Done</button></form>
+</dialog>
 <dialog id="ap">
 <header>Airport lookup<button id="apclose">Close</button></header>
 <form id="apform"><input id="icao" maxlength="4" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="ICAO code" aria-label="ICAO code"><button id="go">Look up</button></form>
@@ -184,6 +196,7 @@ i{font-size:15px}
 </dialog>
 <script>
 const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d'), KEY='clearance-v3-', PAGES=['dep','enr','blank'];
+// Typed text is an item {t,b} in box number b, or {t,x,y} on the Blank page; it sits in the same list as the ink, so Undo, Clear box and Saved cover it.
 // A stroke is a flat array [x,y,pressure,...]; x and y are fractions of the sheet, so ink stays in its box on rotation.
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const ink={}, hist={dep:[],enr:[],blank:[]};
@@ -199,14 +212,14 @@ if(old&&save()&&put('dep',ink.dep)&&saveMeta())localStorage.removeItem('clearanc
 // A stroke belongs to the box that holds most of its points.
 function boxes(){const c=cv.getBoundingClientRect();return[...$(page).querySelectorAll('.r>div')].map(d=>{const b=d.getBoundingClientRect();return[(b.left-c.left)/W,(b.top-c.top)/H,(b.right-c.left)/W,(b.bottom-c.top)/H]})}
 const inside=(b,x,y)=>x>=b[0]&&x<b[2]&&y>=b[1]&&y<b[3];
-function owner(s,bs){const n=bs.map(()=>0);for(let i=0;i<s.length;i+=3){const k=bs.findIndex(b=>inside(b,s[i],s[i+1]));if(k>=0)n[k]++}const m=Math.max(...n);return m?n.indexOf(m):-1}
+function owner(s,bs){if(s.t)return s.b||0;const n=bs.map(()=>0);for(let i=0;i<s.length;i+=3){const k=bs.findIndex(b=>inside(b,s[i],s[i+1]));if(k>=0)n[k]++}const m=Math.max(...n);return m?n.indexOf(m):-1}
 function clearBox(x,y){const bs=boxes(),k=bs.findIndex(b=>inside(b,x/W,y/H));if(k<0)return;const keep=strokes.filter(s=>owner(s,bs)!==k),p=strokes;mode='';if(keep.length!==p.length){strokes=keep;commit(p);redraw()}else ui()}
 function ui(){
   document.documentElement.classList.toggle('night',night);
   for(const p of PAGES)$(p).hidden=p!==page;
   for(const b of document.querySelectorAll('[data-page]'))b.setAttribute('aria-pressed',b.dataset.page===page);
-  $('night').setAttribute('aria-label',night?'Switch to day':'Switch to night');$('erase').setAttribute('aria-pressed',mode==='erase');$('box').setAttribute('aria-pressed',mode==='box');
-  $('sheet').classList.toggle('pick',mode==='box');
+  $('night').setAttribute('aria-label',night?'Switch to day':'Switch to night');$('erase').setAttribute('aria-pressed',mode==='erase');$('box').setAttribute('aria-pressed',mode==='box');$('type').setAttribute('aria-pressed',mode==='text');
+  $('sheet').classList.toggle('pick',mode==='box'||mode==='text'&&page!=='blank');
   $('undo').disabled=!past.length;$('clear').disabled=!strokes.length;$('box').disabled=page==='blank'||!strokes.length;
 }
 function seg(s,i){ // smoothed piece ending halfway to point i
@@ -217,10 +230,41 @@ function seg(s,i){ // smoothed piece ending halfway to point i
   g.quadraticCurveTo(X(i-1),Y(i-1),(X(i-1)+X(i))/2,(Y(i-1)+Y(i))/2); g.stroke();
 }
 function tail(s){const n=s.length/3;if(n<2)return;g.beginPath();g.moveTo((s[n*3-6]+s[n*3-3])/2*W,(s[n*3-5]+s[n*3-2])/2*H);g.lineTo(s[n*3-3]*W,s[n*3-2]*H);g.stroke()}
-function redraw(){g.clearRect(0,0,W,H);g.strokeStyle=g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();g.lineCap=g.lineJoin='round';for(const s of strokes){for(let i=0;i<s.length/3;i++)seg(s,i);tail(s)}}
+// Typed text wraps inside its box and shrinks until all of it fits: nothing is ever cut off.
+function layout(s,bs){
+  const small=W<700,o=s.b===undefined?[s.x,s.y,1,1]:bs[s.b],cell=s.b===undefined?null:$(page).querySelectorAll('.r>div')[s.b];if(!o)return null;
+  let pad=s.b===undefined?0:small?5:8,top=3;
+  if(cell&&cell.textContent.trim()){
+    if(H<430){const q=document.createRange();q.selectNode(cell.firstChild);pad=q.getBoundingClientRect().right-cell.getBoundingClientRect().left+8;top=2} // very low boxes: beside the title
+    else top=small?15:23}
+  const x=o[0]*W+pad,y=o[1]*H+top,w=o[2]*W-x-6,h=Math.max(6,o[3]*H-y-3),max=small?18:24;
+  const font=z=>'600 '+z+'px Helvetica,Arial,sans-serif',wide=t=>g.measureText(t).width;let z=max,lines;
+  for(;;z-=.5){
+    g.font=font(z);lines=[];let split=false;
+    for(const row of s.t.split('\n')){let l='';
+      for(let word of row.split(' ')){
+        if(l&&wide(l+' '+word)<=w)l+=' '+word;else{if(l)lines.push(l);l=word}
+        while(wide(l)>w&&l.length>1){split=true;let n=l.length-1;while(n>1&&wide(l.slice(0,n))>w)n--;lines.push(l.slice(0,n));l=l.slice(n)}
+      }
+      lines.push(l)}
+    if(z<=2||lines.length*z*1.2<=h&&(!split||z<=max*.55))break;
+  }
+  return{x,y,z,lines,font:font(z),w:Math.max(...lines.map(wide)),h:lines.length*z*1.2,cells:cell&&/^\S{4}$/.test(s.t)?[...cell.querySelectorAll('.sq b')]:[]};
+}
+function drawText(s,bs){
+  const l=layout(s,bs);if(!l)return;g.save();g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--fg').trim();g.textBaseline='top';
+  if(l.cells.length){const c=cv.getBoundingClientRect(),z=W<700?18:24;g.font='600 '+z+'px Helvetica,Arial,sans-serif';g.textAlign='center';g.textBaseline='middle'; // one squawk digit per cell
+    l.cells.forEach((b,i)=>{const q=b.getBoundingClientRect();g.fillText(s.t[i],(q.left+q.right)/2-c.left,(q.top+q.bottom)/2-c.top)})}
+  else{g.font=l.font;l.lines.forEach((t,i)=>g.fillText(t,l.x,l.y+i*l.z*1.2))}
+  g.restore();
+}
+function redraw(){
+  [...$(page).querySelectorAll('.r>div')].forEach((d,i)=>{const t=strokes.some(s=>s.t&&s.b===i);for(const m of d.querySelectorAll('i'))m.style.visibility=t?'hidden':''}); // printed marks make way for typed text
+  g.clearRect(0,0,W,H);g.strokeStyle=g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();g.lineCap=g.lineJoin='round';const bs=strokes.some(s=>s.t)?boxes():null;for(const s of strokes)if(s.t)drawText(s,bs);for(const s of strokes)if(!s.t){for(let i=0;i<s.length/3;i++)seg(s,i);tail(s)}}
 function fit(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);g.setTransform(d,0,0,d,0,0);redraw();if(cur)for(let i=0;i<cur.length/3;i++)seg(cur,i)}
 function commit(prev){past.push(prev);if(past.length>100)past.shift();save();ui()}
-function near(s,x,y){const R=14;for(let i=0;i<s.length;i+=3){const ax=s[i]*W,ay=s[i+1]*H,j=i+3<s.length?i+3:i,dx=s[j]*W-ax,dy=s[j+1]*H-ay,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l)):0;if(Math.hypot(x-ax-t*dx,y-ay-t*dy)<R)return true}return false}
+function near(s,x,y){if(s.t)return false; // the eraser is for ink only, so it cannot spoil a template
+  const R=14;for(let i=0;i<s.length;i+=3){const ax=s[i]*W,ay=s[i+1]*H,j=i+3<s.length?i+3:i,dx=s[j]*W-ax,dy=s[j+1]*H-ay,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l)):0;if(Math.hypot(x-ax-t*dx,y-ay-t*dy)<R)return true}return false}
 function point(e){
   const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
   if(before){const k=strokes.filter(s=>!near(s,x,y));if(k.length!==strokes.length){strokes=k;redraw()}return}
@@ -234,7 +278,7 @@ cv.addEventListener('pointerdown',e=>{
     if(!penSeen){penSeen=true;saveMeta()}
     if(active!==null&&active.type!=='pen'){if(before)strokes=before;cur=before=active=null;redraw()} // palm landed first: drop it
   }
-  if(mode==='box'){if(!active)tap={id:e.pointerId,x:e.clientX,y:e.clientY};return}
+  if(mode==='box'||mode==='text'){if(!active)tap={id:e.pointerId,x:e.clientX,y:e.clientY};return}
   if(active!==null||(e.pointerType==='touch'&&penSeen)||e.button>0&&e.button!==5)return;
   active={id:e.pointerId,type:e.pointerType};
   try{cv.setPointerCapture(e.pointerId)}catch(_){}
@@ -243,7 +287,7 @@ cv.addEventListener('pointerdown',e=>{
 });
 cv.addEventListener('pointermove',e=>{if(!active||e.pointerId!==active.id)return;const l=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const p of l.length?l:[e])point(p)});
 function end(e){
-  if(tap&&e.pointerId===tap.id){const t=tap;tap=null;if(mode==='box'&&e.type==='pointerup'&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<15){const c=cv.getBoundingClientRect();clearBox(t.x-c.left,t.y-c.top)}return}
+  if(tap&&e.pointerId===tap.id){const t=tap;tap=null;if(mode&&e.type==='pointerup'&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<15){const c=cv.getBoundingClientRect();(mode==='box'?clearBox:editText)(t.x-c.left,t.y-c.top)}return}
   if(!active||e.pointerId!==active.id)return;active=null;
   if(before){const b=before;before=null;if(b!==strokes)commit(b)}
   else if(cur){const p=strokes;tail(cur);strokes=[...strokes,cur];cur=null;commit(p)}
@@ -256,6 +300,26 @@ function show(p){page=p;strokes=ink[p];past=hist[p];mode='';tap=null;saveMeta();
 const toggle=m=>{if(active)return;mode=mode===m?'':m;tap=null;ui()};
 $('erase').onclick=()=>toggle('erase');
 $('box').onclick=()=>toggle('box');
+$('type').onclick=()=>toggle('text');
+let typing=null; // the text being edited: {item, or null when new, and its place}
+function editText(x,y){
+  const bs=boxes(),k=bs.findIndex(b=>inside(b,x/W,y/H));if(k<0)return;let item,at,name='';
+  if(page==='blank'){
+    item=strokes.findLast(s=>{if(!s.t)return false;const l=layout(s,bs);return x>l.x-12&&x<l.x+l.w+12&&y>l.y-12&&y<l.y+l.h+12});
+    at={x:Math.min(.75,x/W),y:Math.min(.94,Math.max(0,(y-12)/H))};
+  }else{item=strokes.find(s=>s.t&&s.b===k);at={b:k};const n=$(page).querySelectorAll('.r>div')[k].firstChild;name=n?n.textContent.trim():''}
+  typing={item:item||null,at};$('tname').textContent=name?'Text in '+name:'Text';$('ttext').value=item?item.t:'';$('tdel').hidden=!item;
+  $('tdlg').showModal();$('ttext').focus();
+}
+function setText(t){
+  const{item,at}=typing,p=strokes;typing=null;$('tdlg').close();t=t.replace(/\s+$/,'');
+  if(item?t===item.t:!t)return;
+  strokes=item?p.flatMap(s=>s!==item?[s]:t?[{...s,t}]:[]):[...p,{t,...at}];commit(p);redraw();
+}
+$('tform').onsubmit=e=>{e.preventDefault();setText($('ttext').value)};
+$('tdel').onclick=()=>setText('');
+$('tcancel').onclick=()=>$('tdlg').close();
+$('tdlg').addEventListener('close',()=>{if($('tdlg').open)return;typing=null;$('ttext').blur();scrollTo(0,0)});
 $('night').onclick=()=>{night=!night;saveMeta();ui();redraw()};
 $('clear').onclick=()=>{if(active||!strokes.length)return;const p=strokes;strokes=[];mode='';commit(p);redraw()};
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>{if(!active)show(b.dataset.page)};
@@ -283,14 +347,15 @@ $('form').onsubmit=e=>{
   if(store([{name,page,date:now.getTime(),strokes},...saved.filter(k=>!same(k))])){$('name').value='';$('name').blur()}
 };
 // ---- Airport lookup: the user's own key, sent only to api.anthropic.com (also enforced by the CSP above).
-const SERVICES=['ATIS','GND','TWR','APP','DEP','AFIS','CTAF'];
+const SERVICES=['ATIS','DEL','GND','TWR','APP','DEP','AFIS','CTAF'];
 // Box order in each FREQUENCIES row of the Enroute page; the first box takes the ICAO code.
 const SIDES={ORIGIN:{first:0,slots:['ATIS','GND','TWR','DEP']},DEST:{first:9,slots:['ATIS','APP','TWR','GND']}};
 const slotOf=v=>v==='AFIS'||v==='CTAF'||v==='RADIO'?'TWR':v;
 // What goes in one box: arrival-only frequencies never go to ORIGIN, departure-only never to DEST, and APP stands in for DEP.
 function forBox(side,name,fs){
   const skip=side==='ORIGIN'?'A':'D',pick=n=>fs.filter(f=>f.way!==skip&&slotOf(f.service)===n);
-  let v=pick(name);if(name==='DEP'&&!v.length)v=pick('APP');
+  let v=pick(name);if(side==='ORIGIN'&&name==='GND')v=[...pick('DEL'),...v]; // clearance delivery shares the GND box, only on the way out
+  if(name==='DEP'&&!v.length)v=pick('APP');
   return[...new Map(v.map(f=>[f.mhz,f])).values()];
 }
 const overfull=fs=>{for(const side in SIDES)for(const n of SIDES[side].slots)if(forBox(side,n,fs).length>2)return side+' '+n;return''};
@@ -311,7 +376,7 @@ const SCHEMA=obj({found:{type:'boolean'},name:str,warning:str,
 const AIS={LP:'nav.pt',LE:'enaire.es',GC:'enaire.es',GE:'enaire.es',LF:'aviation-civile.gouv.fr',EG:'nats.co.uk nats.aero nats-uk.ead-it.com',ED:'dfs.de',ET:'dfs.de',LS:'skyguide.ch skybriefing.com',LO:'austrocontrol.at',LI:'enav.it',EB:'skeyes.be',EL:'skeyes.be',EH:'lvnl.nl',EK:'naviair.dk',EN:'avinor.no',ES:'lfv.se',EF:'ais.fi',EI:'airnav.ie',EP:'pansa.pl',LK:'rlp.cz',LZ:'lps.sk',LH:'hungarocontrol.hu',LJ:'sloveniacontrol.si',LD:'crocontrol.hr',LG:'hasp.gov.gr',LR:'aisro.ro',LB:'bulatsa.com',LY:'smatsa.rs',LT:'dhmi.gov.tr',EY:'oronavigacija.lt ans.lt',EV:'lgs.lv',EE:'eans.ee',BI:'isavia.is avians.is',GM:'onda.ma',GO:'asecna.aero',SB:'decea.mil.br',NZ:'aip.net.nz',PA:'faa.gov',PH:'faa.gov',K:'faa.gov',C:'navcanada.ca',Y:'airservicesaustralia.com'};
 const officialSites=code=>code.length===4?(AIS[code.slice(0,2)]||AIS[code[0]]||'').split(' ').filter(Boolean):[];
 const SYSTEM=`Find the published radio frequencies of one aerodrome, for a pilot's scratchpad. A wrong frequency is worse than a missing one.
-Wanted: ATIS, GND, TWR, APP, DEP, or AFIS/CTAF where there is no tower. Nothing else: no runways, navaids, charts, weather or other data.
+Wanted: ATIS, DEL (clearance delivery), GND, TWR, APP, DEP, or AFIS/CTAF where there is no tower. Nothing else: no runways, navaids, charts, weather or other data.
 Go to the official source first: the AIP of the country, section AD 2.18 (ATS communication facilities), or its official VFR chart, on the site of the state aeronautical information service. In the United States it is the FAA Chart Supplement. Open that page and read the frequencies on it. A search snippet is not enough, and many airport, flight simulator and database sites are years out of date.
 Only if you cannot open an official page, use other sites: compare two independent ones and report a frequency only if both give it. Say in warning that no official page could be read.
 When code handles a page, print only the lines with frequencies. Stop once the official page has been read.
@@ -387,21 +452,23 @@ function results(d){
   const rows=el('div'),more=el('details'),ticked=()=>[...rows.querySelectorAll('input:checked')].map(c=>c.f),many=[],inputs=[];
   more.append(el('summary','Secondary, backup and military'));
   for(const f of d.frequencies){
-    const l=el('label'),c=el('input'),t=el('span'),m=el('small'),box1=slotOf(f.service)!=='DEL'&&f.service!=='FIS';c.type='checkbox';c.f=f;
+    const l=el('label'),c=el('input'),t=el('span'),m=el('small'),box1=f.service!=='FIS';c.type='checkbox';c.f=f;
     if(!box1){c.disabled=true;c.style.visibility='hidden'}
-    c.onchange=()=>{const o=c.checked&&overfull(ticked());if(o){c.checked=false;say('Each box holds two frequencies. '+o+' is full: untick one first.')}};
+    c.onchange=()=>{const old=$('full');if(old)old.remove();const o=c.checked&&overfull(ticked());if(!o)return;
+      c.checked=false;const[side,n]=o.split(' '),p=el('p',o+' already has '+forBox(side,n,ticked()).map(f=>f.mhz).join(' and ')+'. A box holds two: untick one first.','warn');p.id='full';p.setAttribute('role','alert');l.after(p);p.scrollIntoView({block:'nearest'})};
     t.append(f.mhz,m);
     if(d.listed)m.append([f.call,f.note].filter(Boolean).join(' - '));
     else{if(f.note)m.append(f.note+' - ');m.append(f.official?'Official: ':'Not official: ');
       if(f.host){const a=el('a',f.host);a.href=f.source_url;a.target='_blank';a.rel='noopener noreferrer';m.append(a,f.source_date?', '+f.source_date:'')}else m.append('source not confirmed')}
+    if(!box1)m.append(' (to read only, no box on the sheet)');
     l.append(c,el('b',f.service==='RADIO'?'A/G':f.service),t);(d.listed&&!f.main?more:rows).append(l);if(box1)inputs.push(c);
   }
   if(more.children.length>1)rows.append(more);
   box.append(rows);
   // Tick a service by itself only when its main frequencies fit; otherwise the pilot chooses.
-  for(const v of new Set(inputs.map(c=>c.f.service))){
+  for(const v of[...new Set(inputs.map(c=>c.f.service))].sort((a,b)=>(a==='DEL')-(b==='DEL'))){ // GND goes before DEL in their shared box
     const main=inputs.filter(c=>c.f.service===v&&(d.listed?c.f.main:c.f.official));
-    main.forEach(c=>c.checked=true);if(overfull(ticked())){main.forEach(c=>c.checked=false);many.push(v)}
+    main.forEach(c=>c.checked=true);if(v==='DEL'&&many.includes('GND')||overfull(ticked())){main.forEach(c=>c.checked=false);many.push(v)}
   }
   if(many.length)box.append(el('p','Several to choose from: '+many.join(', ')+'. Tick the ones for your runway or sector.','warn'));
   if(d.listed){const p=el('p','','warn'),a=el('a',d.source);a.href=d.url;a.target='_blank';a.rel='noopener noreferrer';
@@ -442,7 +509,7 @@ $('keyform').onsubmit=e=>{e.preventDefault();const k=$('key').value.trim();
 if(MODELS[load(KEY+'model')])$('model').value=load(KEY+'model');
 $('model').onchange=()=>put('model',model());
 $('forget').onclick=()=>{localStorage.removeItem(KEY+'key');say('Key removed from this device.');keyUi()};
-const TICK='Tick what you want on the sheet. ORIGIN takes ATIS, GND, TWR and DEP (or APP); DEST takes ATIS, APP, TWR and GND.';
+const TICK='Tick what you want on the sheet. ORIGIN takes ATIS, DEL and GND together, TWR and DEP (or APP); DEST takes ATIS, APP, TWR and GND.';
 const askCode=()=>{const c=$('icao').value.trim().toUpperCase();if(/^[A-Z0-9]{3,4}$/.test(c))return c;say('Enter a 3 or 4 character airport code, such as LPPT.');return''};
 $('apform').onsubmit=async e=>{e.preventDefault();const code=askCode();if(!code||job)return;
   $('icao').blur();$('res').hidden=true;$('web').open=false;let d=null;
