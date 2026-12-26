@@ -57,6 +57,10 @@ dialog input{flex:1;min-width:0;height:46px;padding:0 12px;font:400 17px Helveti
 #list li{padding:8px 0;border-top:1px solid var(--line)}
 #list span{flex:1;min-width:0;font-size:16px;overflow-wrap:anywhere}
 #list small{display:block;font-weight:400;font-size:13px;margin-top:3px}
+#dlg{overflow-y:auto}
+#io{display:flex;gap:8px}
+#io button{flex:1}
+#iomsg:empty{display:none}
 #none{margin:0;font-weight:400;font-size:15px}
 dialog p{margin:0;font-weight:400;font-size:15px;line-height:1.4}
 #ap{overflow-y:auto}
@@ -92,7 +96,13 @@ nav button{padding:0 8px}
 nav .ic{width:44px}
 }
 @media (max-width:700px){
+dialog{margin-top:max(8px,env(safe-area-inset-top));max-height:90vh}
+#list li{padding:6px 0;gap:6px}
+#list button{height:40px}
 nav{flex-wrap:wrap;gap:6px}
+#list li{flex-wrap:wrap}
+#list span{flex:1 0 100%}
+#list button{flex:1}
 nav div{gap:4px}
 .tabs{flex:1}
 .tabs button{flex:1}
@@ -106,6 +116,8 @@ i{font-size:17px}
 .sq{inset:5px 5px 5px 52px;gap:4px}
 }
 @media (max-height:500px){
+dialog{margin-top:8px;max-height:94vh}
+#list{overflow:visible;flex:none}
 h2{font-size:8px;line-height:1}
 .r>div{padding:2px 5px;font-size:9px}
 i{font-size:15px}
@@ -173,8 +185,12 @@ i{font-size:15px}
 <dialog id="dlg">
 <header>Save or open<button id="close">Close</button></header>
 <form id="form"><input id="name" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Sheet name"><button id="store">Save this page</button></form>
-<p id="none">No saved sheets yet.</p>
+<input id="search" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search by name or page" aria-label="Search saved sheets" style="flex:none">
+<p id="none"></p>
 <ul id="list"></ul>
+<div id="io"><button id="import">Import</button><button id="export">Export all</button></div>
+<input id="file" type="file" accept=".json,application/json,text/plain" hidden>
+<p id="iomsg" role="status"></p>
 <div id="ver"><p id="vermsg" role="status"></p><button id="check">Check for updates</button></div>
 </dialog>
 <dialog id="tdlg">
@@ -328,17 +344,71 @@ const TITLES={dep:'Departure',enr:'Enroute',blank:'Blank'};
 let saved=load(KEY+'saved')||[];
 function store(next){if(!put('saved',next))return false;saved=next;list();return true}
 function list(){
-  $('none').hidden=saved.length>0;
-  $('list').replaceChildren(...saved.map(it=>{
-    const li=document.createElement('li'),t=document.createElement('span'),d=document.createElement('small'),o=document.createElement('button'),x=document.createElement('button');
+  const fold=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),q=fold($('search').value).split(/\s+/).filter(Boolean);
+  const found=saved.filter(k=>{const t=fold(k.name+' '+TITLES[k.page]);return q.every(w=>t.includes(w))});
+  $('search').hidden=!saved.length;$('export').disabled=!saved.length;
+  $('none').hidden=found.length>0;$('none').textContent=saved.length?'No sheet matches this search.':'No saved sheets yet.';
+  $('list').replaceChildren(...found.map(it=>{
+    const li=document.createElement('li'),t=document.createElement('span'),d=document.createElement('small'),o=document.createElement('button'),x=document.createElement('button'),h=document.createElement('button');
     t.textContent=it.name;d.textContent=TITLES[it.page]+' · '+new Date(it.date).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});t.append(d);
     o.textContent='Open';o.onclick=()=>{$('dlg').close();show(it.page);const p=strokes;strokes=it.strokes;commit(p);redraw()};
     x.textContent='Delete';x.onclick=()=>{if(confirm('Delete "'+it.name+'"? This cannot be undone.'))store(saved.filter(k=>k!==it))};
-    li.append(t,o,x);return li}));
+    h.textContent='Share';h.onclick=()=>share([it],it.name);
+    li.append(t,o,h,x);return li}));
 }
-$('saved').onclick=()=>{if(active)return;mode='';ui();$('name').value='';$('name').placeholder='Name for this '+TITLES[page]+' page';$('store').disabled=!strokes.length;list();$('dlg').showModal();$('close').focus()};
+$('search').oninput=list;
+// ---- Export and import: a plain JSON file with the sheets only, never the API key or web results.
+const APP='clearance-scratchpad',tell=t=>{$('iomsg').textContent=t},plural=n=>n+(n===1?' sheet':' sheets');
+async function share(sheets,title){
+  const text=JSON.stringify({app:APP,format:1,exported:new Date().toISOString(),sheets:sheets.map(({name,page,date,strokes})=>({name,page,date,strokes}))});
+  const name=(title.replace(/[^\p{L}\p{N} _-]+/gu,'-').trim()||'sheet')+'.json';tell('');
+  for(const type of['application/json','text/plain']){const files=[new File([text],name,{type})];
+    if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files});return}catch(e){if(e.name==='AbortError')return;break}}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  tell('Downloaded '+name+'.');
+}
+// The file may come from anyone, so every value is checked and copied; one bad value rejects the whole file.
+function readSheets(text){
+  const bad=()=>{throw Error('This file is damaged or was not made by this app. Nothing was imported.')},num=(v,a,b)=>typeof v==='number'&&v>=a&&v<=b;
+  let d;try{d=JSON.parse(text)}catch(_){bad()}
+  if(!d||d.app!==APP||!Array.isArray(d.sheets)||!d.sheets.length)bad();
+  if(d.format!==1)throw Error('This file was made by a newer version. Update the app first. Nothing was imported.');
+  return d.sheets.map(k=>{
+    if(!k||typeof k.name!=='string'||!k.name.trim()||!PAGES.includes(k.page)||!num(k.date,0,8e15)||!Array.isArray(k.strokes)||!k.strokes.length)bad();
+    const n=$(k.page).querySelectorAll('.r>div').length;
+    return{name:k.name.trim().slice(0,60),page:k.page,date:k.date,strokes:k.strokes.map(s=>{
+      if(Array.isArray(s)){if(!s.length||s.length%3||!s.every((v,i)=>i%3===2?num(v,0,1):num(v,-1,2)))bad();return[...s]}
+      if(!s||typeof s.t!=='string'||!s.t.trim()||s.t.length>600)bad();
+      if(k.page==='blank'){if(!num(s.x,0,1)||!num(s.y,0,1))bad();return{t:s.t,x:s.x,y:s.y}}
+      if(!Number.isInteger(s.b)||s.b<0||s.b>=n)bad();return{t:s.t,b:s.b}})}});
+}
+// Nothing is replaced: an identical sheet is skipped, another one with the same name becomes "name (2)".
+function merge(sheets){
+  const all=[...saved],fresh=[];
+  for(const k of sheets){
+    const ink=JSON.stringify(k.strokes),low=k.name.toLowerCase(),peers=all.filter(o=>o.page===k.page);
+    if(peers.some(o=>{const m=o.name.toLowerCase();return(m===low||m.replace(/ \(\d+\)$/,'')===low)&&JSON.stringify(o.strokes)===ink}))continue;
+    let name=k.name;for(let n=2;peers.some(o=>o.name.toLowerCase()===name.toLowerCase());n++)name=k.name.slice(0,54)+' ('+n+')';
+    const it={...k,name};all.push(it);fresh.push(it)}
+  return fresh;
+}
+$('export').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');share(saved,'clearance-templates-'+d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()))};
+$('import').onclick=()=>{tell('');$('file').value='';$('file').click()};
+$('file').onchange=async()=>{
+  const f=$('file').files[0];if(!f)return;
+  try{
+    if(f.size>2e7)throw Error('This file is too large. Nothing was imported.');
+    const got=readSheets(await f.text()),fresh=merge(got),skip=got.length-fresh.length;
+    if(!fresh.length){tell('Already here: '+plural(skip)+'. Nothing to import.');return}
+    const names=fresh.slice(0,12).map(k=>k.name+' - '+TITLES[k.page]).join('\n')+(fresh.length>12?'\nand '+(fresh.length-12)+' more':'');
+    if(!confirm('Import '+plural(fresh.length)+'?\n\n'+names+(skip?'\n\nSkipped, already here: '+skip:''))){tell('Import cancelled.');return}
+    $('search').value='';
+    tell(store([...fresh,...saved])?'Imported '+plural(fresh.length)+'.':'Nothing was imported.');
+  }catch(e){tell(e.message)}
+};
+$('saved').onclick=()=>{if(active)return;mode='';ui();$('name').value=$('search').value='';tell('');$('name').placeholder='Name for this '+TITLES[page]+' page';$('store').disabled=!strokes.length;list();$('dlg').showModal();$('close').focus()};
 $('close').onclick=()=>$('dlg').close();
-$('dlg').addEventListener('close',()=>{$('name').blur();scrollTo(0,0)});
+$('dlg').addEventListener('close',()=>{$('name').blur();$('search').blur();scrollTo(0,0)});
 $('form').onsubmit=e=>{
   e.preventDefault();if(!strokes.length)return;
   const now=new Date(),name=$('name').value.trim()||now.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
