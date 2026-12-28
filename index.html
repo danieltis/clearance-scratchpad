@@ -86,6 +86,9 @@ summary{padding:12px 0;font-weight:700;cursor:pointer}
 #upd[hidden]{display:none}
 #upd span{flex:1}
 #upd button{border-width:0 0 0 1.5px;border-radius:0 7px 7px 0}
+#finger{position:fixed;z-index:2;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(520px,94vw);display:flex;gap:10px;align-items:center;padding:8px 8px 8px 14px;border:1.5px solid #d98200;border-radius:9px;background:var(--bg);font-size:15px}
+#finger[hidden]{display:none}
+#finger span{flex:1}
 #later{border-radius:0!important}
 #ver{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px}
 #ver p{flex:1}
@@ -182,6 +185,7 @@ i{font-size:15px}
 </section>
 <canvas id="c"></canvas>
 </main>
+<div id="finger" role="status" hidden><span>Finger writing is off because a Pencil was used.</span><button id="fingeron">Turn on</button></div>
 <dialog id="dlg">
 <header>Save or open<button id="close">Close</button></header>
 <form id="form"><input id="name" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Sheet name"><button id="store">Save this page</button></form>
@@ -220,7 +224,7 @@ for(const p of PAGES)ink[p]=load(KEY+p)||[];
 const meta=load(KEY+'meta')||{}, old=load('clearance-v2');
 let page=PAGES.includes(meta.page)?meta.page:'dep', penSeen=!!meta.penSeen, night=!!meta.night;
 if(old){if(!ink.dep.length)ink.dep=old.strokes||[];penSeen=penSeen||!!old.penSeen;night=night||!!old.night}
-let strokes=ink[page], past=hist[page], mode='', active=null, cur=null, before=null, tap=null, W=1, H=1;
+let strokes=ink[page], past=hist[page], mode='', active=null, cur=null, before=null, tap=null, finger=null, fingerT=0, penAt=0, W=1, H=1;
 function put(k,v){try{localStorage.setItem(KEY+k,JSON.stringify(v));return true}catch(e){alert('Could not save: storage is full. Delete some saved sheets.');return false}}
 function save(){ink[page]=strokes;return put(page,strokes)}
 function saveMeta(){return put('meta',{page,penSeen,night})}
@@ -294,21 +298,41 @@ cv.addEventListener('pointerdown',e=>{
     if(!penSeen){penSeen=true;saveMeta()}
     if(active!==null&&active.type!=='pen'){if(before)strokes=before;cur=before=active=null;redraw()} // palm landed first: drop it
   }
+  if(e.pointerType==='pen'){penAt=Date.now();$('finger').hidden=true}
   if(mode==='box'||mode==='text'){if(!active)tap={id:e.pointerId,x:e.clientX,y:e.clientY};return}
+  if(!active&&e.pointerType==='touch'&&penSeen&&Date.now()-penAt>4000)finger={id:e.pointerId,x:e.clientX,y:e.clientY};
   if(active!==null||(e.pointerType==='touch'&&penSeen)||e.button>0&&e.button!==5)return;
-  active={id:e.pointerId,type:e.pointerType};
-  try{cv.setPointerCapture(e.pointerId)}catch(_){}
-  if(mode==='erase'||e.button===5)before=strokes;else cur=[];
+  begin(e);
   point(e);
 });
-cv.addEventListener('pointermove',e=>{if(!active||e.pointerId!==active.id)return;const l=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const p of l.length?l:[e])point(p)});
-function end(e){
-  if(tap&&e.pointerId===tap.id){const t=tap;tap=null;if(mode&&e.type==='pointerup'&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<15){const c=cv.getBoundingClientRect();(mode==='box'?clearBox:editText)(t.x-c.left,t.y-c.top)}return}
-  if(!active||e.pointerId!==active.id)return;active=null;
+function begin(e){
+  active={id:e.pointerId,type:e.pointerType,t:Date.now()};
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  if(mode==='erase'||e.button===5)before=strokes;else cur=[];
+}
+cv.addEventListener('pointermove',e=>{
+  if(tap&&e.pointerId===tap.id&&!active&&!(e.pointerType==='touch'&&penSeen)&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=15){ // a drag in Text or Clear box mode means writing
+    const{x,y}=tap;tap=null;mode='';ui();begin(e);point({clientX:x,clientY:y,pointerType:e.pointerType,pressure:e.pressure})}
+  if(!active||e.pointerId!==active.id)return;
+  if(e.pointerType!=='touch'&&!e.buttons&&!e.pressure){finish();return} // hovering: the pen was lifted and nobody told us
+  active.t=Date.now();const l=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const p of l.length?l:[e])point(p)});
+// iPadOS sometimes never reports that the pen or finger was lifted. Without this the app would wait forever for that stroke to end.
+function finish(){
+  active=null;
   if(before){const b=before;before=null;if(b!==strokes)commit(b)}
   else if(cur){const p=strokes;tail(cur);strokes=[...strokes,cur];cur=null;commit(p)}
 }
-cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+document.addEventListener('pointerdown',e=>{if(active&&(e.isPrimary&&e.pointerType===active.type||e.target!==cv&&Date.now()-active.t>1000))finish()},true);
+const drop=()=>{tap=finger=null;if(active)finish()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)drop()});
+addEventListener('pagehide',drop);addEventListener('blur',drop);
+$('fingeron').onclick=()=>{penSeen=false;saveMeta();$('finger').hidden=true}; // the next Pencil stroke turns palm rejection on again
+function end(e){
+  if(finger&&e.pointerId===finger.id){const f=finger;finger=null;if(!active&&Math.hypot(e.clientX-f.x,e.clientY-f.y)>40){$('finger').hidden=false;clearTimeout(fingerT);fingerT=setTimeout(()=>{$('finger').hidden=true},8000)}return}
+  if(tap&&e.pointerId===tap.id){const t=tap;tap=null;if(mode&&e.type==='pointerup'&&Math.hypot(e.clientX-t.x,e.clientY-t.y)<15){const c=cv.getBoundingClientRect();(mode==='box'?clearBox:editText)(t.x-c.left,t.y-c.top)}return}
+  if(active&&e.pointerId===active.id)finish();
+}
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);cv.addEventListener('lostpointercapture',end);
 for(const t of['touchstart','touchmove'])cv.addEventListener(t,e=>e.preventDefault(),{passive:false});
 for(const t of['gesturestart','contextmenu','dblclick'])document.addEventListener(t,e=>e.preventDefault());
 $('undo').onclick=()=>{if(past.length&&!active){strokes=past.pop();save();ui();redraw()}};
